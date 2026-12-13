@@ -73,6 +73,15 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { projectToolSchema } from '@deepseek-ai/dsh-tools'
+
+/** Visible tool schemas: rc.1 ToolsService uses getAll()+projection; legacy doubles expose schemas(). */
+function visibleSchemas(tools: { getAll?: (scope?: object) => readonly ToolDefinition[], schemas?: (scope?: object) => readonly ToolDefinition[] }, scope?: object): readonly ToolSchema[] {
+  if (typeof tools.getAll === 'function') {
+    return (scope === undefined ? tools.getAll() : tools.getAll(scope)).map(d => projectToolSchema(d, false))
+  }
+  return (scope === undefined ? tools.schemas!() : tools.schemas!(scope)) as readonly ToolSchema[]
+}
 // System One (jev) decision wiring: the seven volatile settings keys, the
 // decisions.jsonl telemetry sink, the three business seams, and the pure
 // lexical rankers every seam degrades to.
@@ -2211,7 +2220,7 @@ export function renderMcpConfig(schemas: readonly ToolSchema[], options: McpComm
 export interface McpCommandView {
   /** Exact text following the command name. */
   rawInput: string
-  /** Schemas visible to the receiving agent (`ctx.tools.schemas(scope)`). */
+  /** Schemas visible to the receiving agent (`visibleSchemas(ctx.tools, scope)`). */
   schemas: readonly ToolSchema[]
   /** Effective adapter knobs plus the invocation-time gate snapshot (`gate`). */
   config: McpCommandOptions
@@ -2888,7 +2897,7 @@ export function apply(ctx: Context, config: AdapterConfig): void {
       const { prefix, keep, servers } = cfgNow()
       const candidates = usageSuggestCandidates(
         usage.get(),
-        ctx.tools.schemas(),
+        visibleSchemas(ctx.tools),
         name => shouldFold(name, prefix, keep, servers, getGate()),
       )
       if (candidates.length === 0) return
@@ -2929,7 +2938,7 @@ export function apply(ctx: Context, config: AdapterConfig): void {
       // Seam B: only ever reached for an explicit `query` call.
       rankQuery: async (query, candidates) => rankListQuery(query, candidates, jevEnv),
     },
-    scope => ctx.tools.schemas(scope),
+    scope => visibleSchemas(ctx.tools, scope),
   )
   const callDefinition = createMcpCallTool(
     () => cfgNow().prefix,
@@ -2939,7 +2948,7 @@ export function apply(ctx: Context, config: AdapterConfig): void {
     {
       // Seam C: the pool is the CALLING scope's visible tools, built per
       // dispatch (restrictions and re-syncs are reflected immediately).
-      didYouMean: scope => didYouMeanPool(ctx.tools.schemas(scope), cfgNow(), getGate()),
+      didYouMean: scope => didYouMeanPool(visibleSchemas(ctx.tools, scope), cfgNow(), getGate()),
       didYouMeanRank: (_scope, tool, candidates) => rankDidYouMean(tool, candidates, jevEnv),
       // Usage accounting: every finished dispatch, success and failure alike.
       onDispatched: event => {
@@ -3033,7 +3042,7 @@ export function apply(ctx: Context, config: AdapterConfig): void {
             // The receiving agent's restricted view; an absent agent degrades to
             // the global registry view (`schemas()` without scope).
             const scope = invocation.agent ?? undefined
-            const schemas = ctx.tools.schemas(scope)
+            const schemas = visibleSchemas(ctx.tools, scope)
             const metaToolsLive = ctx.tools.get(MCP_LIST_TOOL_NAME, scope) === listDefinition
               && ctx.tools.get(MCP_CALL_TOOL_NAME, scope) === callDefinition
             // ONE snapshot per execution keeps config.gate and view.gate identical;
