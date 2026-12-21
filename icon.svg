@@ -1,5 +1,12 @@
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-  <path d="M9 2.5V7M15 2.5V7"/>
-  <path d="M6.5 7h11v4.5a5.5 5.5 0 0 1-11 0z"/>
-  <path d="M12 17v4.5"/>
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="mcp-adapter-body" x1="18" y1="11" x2="18" y2="25" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#EE7FF9" />
+      <stop offset="1" stop-color="#8B5CF6" />
+    </linearGradient>
+  </defs>
+  <path d="M13.5 5.8V11.5M22.5 5.8V11.5" stroke="#F0A3FF" stroke-width="2.8" stroke-linecap="round" />
+  <path d="M9.5 11.5H26.5V17.5C26.5 22.1944 22.6944 26 18 26C13.3056 26 9.5 22.1944 9.5 17.5V11.5Z" fill="url(#mcp-adapter-body)" fill-opacity="0.92" />
+  <path d="M14.5 16.5H21.5" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" />
+  <path d="M18 26V30.8" stroke="#A78BFA" stroke-width="2.8" stroke-linecap="round" />
 </svg>
