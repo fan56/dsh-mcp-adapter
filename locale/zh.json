@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "dsh-mcp-adapter",
-    "description": "省 token 的 MCP 垫片：把 mcp__* 工具 schema 折出每次组装的提示词，代之以恒定的 mcp_list / mcp_call 元工具。"
+    "description": "把 MCP 工具 schema 折叠为两个元工具，常驻 prompt 成本 O(1)。",
+    "detail": "detail/DETAIL.zh.md"
   }
 }
