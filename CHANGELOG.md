@@ -8,6 +8,12 @@ All notable changes to this project will be documented in this file.
 
 - **npm packaged upgrade regression test** (`test/packaged-upgrade.test.mjs`) — installs the published baseline release and upgrades it to the locally packed tarball, asserting the published manifest carries no `preinstall`/`install`/`postinstall` hook, that the upgrade emits no pnpm 11 unapproved-build report, and that the bundle patch and plugin entry still ship — the npm upgrade path regression for pnpm 11 `strictDepBuilds` (see dsh-subagent-registry#10).
 
+## 0.8.6 (2026-12-23)
+
+### Added
+
+- **Optional Tier-A `ctx.uiSurface` integration for `dsh-opentui`**: added zero-dependency `src/ui-surface.ts` registering status pill `status` and 2-tab panel `overview` (`Servers & Tools` / `Policy & Usage`), `/mcp ui|panel` with overview fallback, `forPlugin('@aiwayds/dsh-mcp-adapter')` namespace isolation, and Cordis 4-safe property lookup.
+
 ## 0.8.3 (2026-12-15)
 
 ### Changed
