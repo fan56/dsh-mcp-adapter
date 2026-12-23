@@ -116,6 +116,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-commands'
 
 /** Cordis plugin name used by loader diagnostics. */
+import { mountUiSurface, type McpServerSnapshot, type McpUiSnapshot } from './ui-surface.ts'
 export const name = 'mcp-adapter'
 
 /**
@@ -2986,6 +2987,64 @@ export function apply(ctx: Context, config: AdapterConfig): void {
   // every scope's assemblies — the same pattern as the upstream invariant
   // companion. Listener return values are authoritative: rewrite `tools`
   // AFTER `next()` so the fold observes the fully assembled state.
+  const buildUiSnapshot = (scope?: unknown): McpUiSnapshot => {
+    const schemas = visibleSchemas(ctx.tools, scope as never)
+    const { prefix, keep, servers } = cfgNow()
+    const gate = getGate()
+    const usage = usageNow()
+    const byServer = new Map<string, McpServerSnapshot>()
+    let totalTools = 0
+    let foldedTools = 0
+    let keptTools = 0
+    const disabledNames = Object.entries(gate.serverIds)
+      .filter(([, id]) => gate.disabled.includes(id))
+      .map(([name]) => name)
+      .sort((a, b) => a.localeCompare(b))
+    const disabledSet = new Set(disabledNames)
+    for (const s of schemas) {
+      if (!s.name.startsWith(prefix)) continue
+      totalTools += 1
+      const srvId = serverOfToolName(s.name, prefix) || '(default)'
+      const entry = byServer.get(srvId) ?? {
+        id: srvId,
+        tools: 0,
+        folded: 0,
+        kept: 0,
+        disabled: disabledSet.has(srvId),
+      }
+      entry.tools += 1
+      if (shouldFold(s.name, prefix, keep, servers, gate)) {
+        entry.folded += 1
+        foldedTools += 1
+      } else {
+        entry.kept += 1
+        keptTools += 1
+      }
+      byServer.set(srvId, entry)
+    }
+    const metaToolsLive = ctx.tools.get(MCP_LIST_TOOL_NAME, scope as never) === listDefinition
+      && ctx.tools.get(MCP_CALL_TOOL_NAME, scope as never) === callDefinition
+    return {
+      prefix,
+      foldCarrier,
+      metaToolsLive,
+      totalTools,
+      foldedTools,
+      keptTools,
+      servers: [...byServer.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      usageCalls: usage.totalCalls,
+      usageErrors: 0,
+      usageTools: usage.toolCount,
+      serverAllowlist: [...servers],
+      keepList: [...keep],
+      disabledServers: disabledNames,
+    }
+  }
+  const uiSurface = mountUiSurface({ ctx, getSnapshot: () => buildUiSnapshot() })
+  ctx.effect(() => () => {
+    uiSurface.dispose()
+  }, 'mcp-adapter.uiSurface')
+
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
     const assembled = await next()
     // Fail-open per scope: fold only while BOTH meta-tools resolve (in the
@@ -3013,6 +3072,7 @@ export function apply(ctx: Context, config: AdapterConfig): void {
     // that case (the assertion is runtime-verified by the Array.isArray
     // check above; a folded copy only ever adds/replaces `tools`).
     if (folded === (assembled as unknown)) return assembled
+    uiSurface.refresh()
     return folded as unknown as typeof assembled
   })
 
@@ -3037,11 +3097,33 @@ export function apply(ctx: Context, config: AdapterConfig): void {
         const commandDisposer = ccmds.commands.register({
           name: MCP_COMMAND_NAME,
           description: 'Show MCP status; disable/enable MCP servers',
-          input: { hint: '[list [server|tool] | config | suggest | disable <id> | enable <id>]' },
+          input: { hint: '[list [server|tool] | config | suggest | ui | disable <id> | enable <id>]' },
           handler: async invocation => {
+            const trimmed = invocation.rawInput.trim().toLowerCase()
             // The receiving agent's restricted view; an absent agent degrades to
             // the global registry view (`schemas()` without scope).
             const scope = invocation.agent ?? undefined
+            if (trimmed === 'ui' || trimmed === 'panel') {
+              if (uiSurface.active) {
+                uiSurface.openPanel()
+                return { kind: 'success' as const, text: 'Opened MCP Adapter panel.' }
+              }
+              const schemas = visibleSchemas(ctx.tools, scope)
+              const metaToolsLive = ctx.tools.get(MCP_LIST_TOOL_NAME, scope) === listDefinition
+                && ctx.tools.get(MCP_CALL_TOOL_NAME, scope) === callDefinition
+              const gate = getGate()
+              return executeMcpCommand({
+                rawInput: '',
+                schemas,
+                config: { ...cfgNow(), gate, jev: jevNow(), usage: usageNow() },
+                metaToolsLive,
+                foldCarrier,
+                gate,
+                signal: invocation.signal,
+                writeGate,
+                suggestions: [],
+              })
+            }
             const schemas = visibleSchemas(ctx.tools, scope)
             const metaToolsLive = ctx.tools.get(MCP_LIST_TOOL_NAME, scope) === listDefinition
               && ctx.tools.get(MCP_CALL_TOOL_NAME, scope) === callDefinition
