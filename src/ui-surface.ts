@@ -1,5 +1,5 @@
 /**
- * Optional Tier-A `ctx.uiSurface` integration for `dsh-opentui`.
+ * Optional Tier-A `ctx.uiSurface` integration for `dsh-opentui` (`@aiwayds/dsh-ui-protocol` v1).
  *
  * Zero new dependencies: structural shapes only, Cordis 4-safe lookup via
  * `ctx.get('uiSurface')` with `try/catch` around direct property fallback,
@@ -8,51 +8,47 @@
  * @module ui-surface
  */
 
-export type UiTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'error' | 'muted'
-
-export interface UiStatusSpec {
-  id: string
-  text: string
-  tone?: UiTone
-}
-
-export interface UiActionSpec {
-  id: string
-  label: string
-}
-
-export type UiBlockSpec =
-  | { kind: 'text'; text: string; tone?: UiTone }
-  | { kind: 'kv'; rows: Array<{ key: string; value: string }> }
-  | { kind: 'table'; columns: string[]; rows: string[][] }
-
-export interface UiPanelRegistration {
-  id: string
-  title: string
-  tabs?: Array<{ id: string; label: string }>
-  activeTab?: string
-  blocks: UiBlockSpec[]
-  actions?: UiActionSpec[]
-  onTab?: (tabId: string) => void
-  onAction?: (actionId: string) => void
-}
+export type UiTone = 'base' | 'muted' | 'accent' | 'success' | 'warning' | 'danger' | 'code'
 
 export interface UiDisposable {
   dispose(): void
 }
 
-export interface UiPanelHandle extends UiDisposable {
-  update?(next: Partial<UiPanelRegistration>): void
-  open?(): void
+export interface UiActionSpec {
+  readonly id: string
+  readonly label: string
+  readonly tone?: 'primary' | 'ghost' | 'danger'
+}
+
+export interface UiStatusSpec {
+  readonly id: string
+  readonly text: string
+  readonly tone?: UiTone
+  readonly priority?: number
+  readonly align?: 'left' | 'right'
+}
+
+export type UiBlockSpec =
+  | { readonly type: 'text'; readonly text: string; readonly tone?: UiTone; readonly bold?: boolean }
+  | { readonly type: 'kv'; readonly rows: readonly { readonly key: string; readonly value: string; readonly tone?: UiTone }[] }
+  | { readonly type: 'table'; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
+  | { readonly type: 'tabs'; readonly activeId?: string; readonly tabs: readonly { readonly id: string; readonly title: string; readonly body: readonly UiBlockSpec[] }[] }
+
+export interface UiPanelRegistration {
+  readonly id: string
+  readonly title: string
+  readonly size?: 'medium' | 'large' | 'xlarge' | 'full'
+  readonly blocks?: readonly UiBlockSpec[]
+  readonly actions?: readonly UiActionSpec[]
+  onAction?(actionId: string, payload?: unknown, sessionId?: string): unknown | Promise<unknown>
 }
 
 export interface UiSurfaceLike {
-  forPlugin?(name: string): UiSurfaceLike
-  setStatus?(spec: UiStatusSpec): UiDisposable | undefined
-  clearStatus?(id: string): void
-  registerPanel?(spec: UiPanelRegistration): UiPanelHandle | undefined
-  removePanel?(id: string): void
-  openPanel?(id: string): void
+  forPlugin?(pluginId: string): UiSurfaceLike
+  registerStatus(def: UiStatusSpec): UiDisposable
+  registerPanel(def: UiPanelRegistration): UiDisposable
+  openPanel(panelId: string, params?: Record<string, unknown>): void
+  updatePanel(panelId: string, patch: { title?: string; blocks?: readonly UiBlockSpec[]; actions?: readonly UiActionSpec[] }): void
 }
 
 export interface MountedUiSurface {
@@ -89,8 +85,6 @@ export interface McpUiSnapshot {
 const PLUGIN_NAME = '@aiwayds/dsh-mcp-adapter'
 const STATUS_ID = 'status'
 const PANEL_ID = 'overview'
-const TAB_SERVERS = 'servers'
-const TAB_POLICY = 'policy'
 
 /** Safely resolve and scope the optional `uiSurface` service (Cordis 4-safe). */
 export function resolveUiSurface(ctx: unknown, pluginName: string = PLUGIN_NAME): UiSurfaceLike | undefined {
@@ -112,15 +106,24 @@ export function resolveUiSurface(ctx: unknown, pluginName: string = PLUGIN_NAME)
     }
   }
   if (!candidate || typeof candidate !== 'object') return undefined
-  const surface = candidate as UiSurfaceLike
-  if (typeof surface.forPlugin === 'function') {
+  const svc = candidate as Partial<UiSurfaceLike>
+  if (
+    typeof svc.registerStatus !== 'function' ||
+    typeof svc.registerPanel !== 'function' ||
+    typeof svc.openPanel !== 'function' ||
+    typeof svc.updatePanel !== 'function'
+  ) {
+    return undefined
+  }
+  if (typeof svc.forPlugin === 'function') {
     try {
-      return surface.forPlugin(pluginName)
+      const scoped = svc.forPlugin(pluginName)
+      if (scoped && typeof scoped === 'object') return scoped
     } catch {
-      return surface
+      return svc as UiSurfaceLike
     }
   }
-  return surface
+  return svc as UiSurfaceLike
 }
 
 /** Build the footer status pill spec from the current MCP adapter snapshot. */
@@ -136,35 +139,11 @@ export function buildMcpStatusSpec(snap: McpUiSnapshot): UiStatusSpec {
   }
 }
 
-/** Build declarative blocks for one tab of the MCP Adapter panel. */
-export function buildMcpPanelBlocks(snap: McpUiSnapshot, tabId: string = TAB_SERVERS): UiBlockSpec[] {
-  if (tabId === TAB_POLICY) {
-    return [
-      {
-        kind: 'kv',
-        rows: [
-          { key: 'Prefix', value: snap.prefix },
-          { key: 'Fold carrier', value: snap.foldCarrier },
-          { key: 'Meta-tools live', value: snap.metaToolsLive ? 'yes' : 'no' },
-          { key: 'Usage calls', value: String(snap.usageCalls) },
-          { key: 'Usage errors', value: String(snap.usageErrors) },
-          { key: 'Used tools', value: String(snap.usageTools) },
-          { key: 'Server allowlist', value: snap.serverAllowlist.length > 0 ? snap.serverAllowlist.join(', ') : '(all)' },
-          { key: 'Keep list', value: snap.keepList.length > 0 ? snap.keepList.join(', ') : '(none)' },
-          { key: 'Disabled servers', value: snap.disabledServers.length > 0 ? snap.disabledServers.join(', ') : '(none)' },
-        ],
-      },
-      {
-        kind: 'text',
-        text: 'Use /mcp disable <id> or /mcp enable <id> to toggle servers.',
-        tone: 'muted',
-      },
-    ]
-  }
-
-  const blocks: UiBlockSpec[] = [
+/** Build declarative `UiBlock[]` for one tab or the tabbed panel body. */
+export function buildMcpPanelBlocks(snap: McpUiSnapshot, tabId?: string): UiBlockSpec[] {
+  const serversBody: UiBlockSpec[] = [
     {
-      kind: 'kv',
+      type: 'kv',
       rows: [
         { key: 'Servers', value: String(snap.servers.length) },
         { key: 'Total tools', value: String(snap.totalTools) },
@@ -174,8 +153,8 @@ export function buildMcpPanelBlocks(snap: McpUiSnapshot, tabId: string = TAB_SER
     },
   ]
   if (snap.servers.length > 0) {
-    blocks.push({
-      kind: 'table',
+    serversBody.push({
+      type: 'table',
       columns: ['Server', 'Tools', 'Folded', 'Kept', 'State'],
       rows: snap.servers.slice(0, 20).map(s => [
         s.id,
@@ -186,13 +165,47 @@ export function buildMcpPanelBlocks(snap: McpUiSnapshot, tabId: string = TAB_SER
       ]),
     })
   } else {
-    blocks.push({
-      kind: 'text',
+    serversBody.push({
+      type: 'text',
       text: 'No MCP tools discovered yet.',
       tone: 'muted',
     })
   }
-  return blocks
+
+  const policyBody: UiBlockSpec[] = [
+    {
+      type: 'kv',
+      rows: [
+        { key: 'Prefix', value: snap.prefix },
+        { key: 'Fold carrier', value: snap.foldCarrier },
+        { key: 'Meta-tools live', value: snap.metaToolsLive ? 'yes' : 'no' },
+        { key: 'Usage calls', value: String(snap.usageCalls) },
+        { key: 'Usage errors', value: String(snap.usageErrors) },
+        { key: 'Used tools', value: String(snap.usageTools) },
+        { key: 'Server allowlist', value: snap.serverAllowlist.length > 0 ? snap.serverAllowlist.join(', ') : '(all)' },
+        { key: 'Keep list', value: snap.keepList.length > 0 ? snap.keepList.join(', ') : '(none)' },
+        { key: 'Disabled servers', value: snap.disabledServers.length > 0 ? snap.disabledServers.join(', ') : '(none)' },
+      ],
+    },
+    {
+      type: 'text',
+      text: 'Use /mcp disable <id> or /mcp enable <id> to toggle servers.',
+      tone: 'muted',
+    },
+  ]
+
+  if (tabId === 'servers') return serversBody
+  if (tabId === 'policy') return policyBody
+  return [
+    {
+      type: 'tabs',
+      activeId: 'servers',
+      tabs: [
+        { id: 'servers', title: 'Servers & Tools', body: serversBody },
+        { id: 'policy', title: 'Policy & Usage', body: policyBody },
+      ],
+    },
+  ]
 }
 
 /**
@@ -201,7 +214,7 @@ export function buildMcpPanelBlocks(snap: McpUiSnapshot, tabId: string = TAB_SER
  */
 export function mountUiSurface(options: { ctx: unknown; getSnapshot: () => McpUiSnapshot }): MountedUiSurface {
   const surface = resolveUiSurface(options.ctx, PLUGIN_NAME)
-  if (!surface || (typeof surface.setStatus !== 'function' && typeof surface.registerPanel !== 'function')) {
+  if (!surface) {
     return {
       active: false,
       refresh() {},
@@ -210,95 +223,71 @@ export function mountUiSurface(options: { ctx: unknown; getSnapshot: () => McpUi
     }
   }
 
-  let activeTab = TAB_SERVERS
   let statusHandle: UiDisposable | undefined
-  let panelHandle: UiPanelHandle | undefined
+  let panelHandle: UiDisposable | undefined
+  let disposed = false
 
   const pushStatus = (): void => {
+    if (disposed) return
     try {
-      if (typeof surface.setStatus === 'function') {
-        statusHandle = surface.setStatus(buildMcpStatusSpec(options.getSnapshot()))
-      }
+      statusHandle = surface.registerStatus(buildMcpStatusSpec(options.getSnapshot()))
     } catch {
       // Never break prompt assembly over UI rendering.
     }
   }
 
-  const pushPanel = (open: boolean = false): void => {
+  const pushPanel = (): void => {
+    if (disposed) return
     try {
-      const snap = options.getSnapshot()
-      const payload: Partial<UiPanelRegistration> = {
-        id: PANEL_ID,
+      surface.updatePanel(PANEL_ID, {
         title: 'MCP Adapter',
-        tabs: [
-          { id: TAB_SERVERS, label: 'Servers & Tools' },
-          { id: TAB_POLICY, label: 'Policy & Usage' },
-        ],
-        activeTab,
-        blocks: buildMcpPanelBlocks(snap, activeTab),
-        actions: [{ id: 'refresh', label: 'Refresh' }],
-      }
-      if (panelHandle?.update) panelHandle.update(payload)
-      if (open) {
-        if (panelHandle?.open) panelHandle.open()
-        else surface.openPanel?.(PANEL_ID)
-      }
+        blocks: buildMcpPanelBlocks(options.getSnapshot()),
+      })
     } catch {
       // Never break prompt assembly over UI rendering.
     }
   }
 
   pushStatus()
-  if (typeof surface.registerPanel === 'function') {
-    try {
-      panelHandle = surface.registerPanel({
-        id: PANEL_ID,
-        title: 'MCP Adapter',
-        tabs: [
-          { id: TAB_SERVERS, label: 'Servers & Tools' },
-          { id: TAB_POLICY, label: 'Policy & Usage' },
-        ],
-        activeTab,
-        blocks: buildMcpPanelBlocks(options.getSnapshot(), activeTab),
-        actions: [{ id: 'refresh', label: 'Refresh' }],
-        onTab: tabId => {
-          activeTab = tabId === TAB_POLICY ? TAB_POLICY : TAB_SERVERS
-          pushPanel(false)
-        },
-        onAction: actionId => {
-          if (actionId === 'refresh') {
-            pushStatus()
-            pushPanel(false)
-          }
-        },
-      })
-    } catch {
-      panelHandle = undefined
-    }
+  try {
+    panelHandle = surface.registerPanel({
+      id: PANEL_ID,
+      title: 'MCP Adapter',
+      size: 'large',
+      blocks: buildMcpPanelBlocks(options.getSnapshot()),
+      actions: [{ id: 'refresh', label: 'Refresh', tone: 'ghost' }],
+      onAction: actionId => {
+        if (actionId === 'refresh') {
+          pushStatus()
+          pushPanel()
+        }
+        return { ok: true }
+      },
+    })
+  } catch {
+    panelHandle = undefined
   }
 
   return {
     active: true,
     refresh() {
       pushStatus()
-      pushPanel(false)
+      pushPanel()
     },
     openPanel() {
       pushStatus()
-      pushPanel(true)
+      pushPanel()
+      try {
+        surface.openPanel(PANEL_ID)
+      } catch {}
     },
     dispose() {
+      disposed = true
       try {
         panelHandle?.dispose()
       } catch {}
       try {
         statusHandle?.dispose()
-      } catch {}
-      try {
-        if (!panelHandle) surface.removePanel?.(PANEL_ID)
-      } catch {}
-      try {
-        if (!statusHandle) surface.clearStatus?.(STATUS_ID)
       } catch {}
     },
   }

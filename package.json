@@ -1,6 +1,6 @@
 {
   "name": "@aiwayds/dsh-mcp-adapter",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "description": "Fold MCP tool schemas into two meta-tools — standing prompt cost stays O(1).",
   "keywords": [
     "dsh",
