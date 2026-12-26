@@ -6,7 +6,6 @@
   **Token-efficient MCP adapter for [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/deepseek-harness) — folds every `mcp__*` tool schema out of the prompt and replaces it with two constant meta-tools, so standing cost stays O(1) no matter how many servers you run.**
 
   [![npm version](https://img.shields.io/npm/v/@aiwayds/dsh-mcp-adapter.svg?label=npm)](https://www.npmjs.com/package/@aiwayds/dsh-mcp-adapter)
-  [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/fan56/dsh-mcp-adapter/blob/main/LICENSE)
   [![requires dsh](https://img.shields.io/badge/dsh%20peer-%3E%3D0.3.0--rc.1-2A7BFF.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
   [English](README.md) | [简体中文](README.zh.md)
@@ -79,4 +78,4 @@ Zero config needed — defaults fold every `mcp__*` tool immediately.
 
 ---
 
-*License: Apache-2.0. Author fan56.*
+Licensed under the [Apache 2.0-NC License](./LICENSE) (identifier: LicenseRef-Apache-2.0-NC; NC = No Claude, not Non-Commercial). Source-available, not OSI-approved open source. The license text comes from [try-works/apachenc](https://github.com/try-works/apachenc) with its optional automated-agent notice removed. Copyright 2026 fan56.
